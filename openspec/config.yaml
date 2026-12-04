@@ -1,0 +1,26 @@
+schema: spec-driven
+
+context: |
+  Language: Portuguese
+  All artifacts must be written in Portuguese (pt-BR).
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Projeto: support-tickets-api — backend fictício e genérico de chamados de suporte
+  (contexto delimitado "Atendimento"). Domínio 100% inventado, sem dados reais.
+  Stack: TypeScript (strict, ESM), Node 22, Fastify 5, vitest (unidade/integração HTTP),
+  @cucumber/cucumber (BDD, features em português com `# language: pt`), ESLint + typescript-eslint.
+  Arquitetura em camadas: src/domain (agregado Ticket, value objects Priority/SlaPolicy,
+  eventos de domínio), src/application (casos de uso + portas), src/infra (repositório em
+  memória, relógio, HTTP Fastify). Domínio não importa nada de application/infra.
+  Relógio (Clock) e gerador de id são injetáveis para tornar testes determinísticos.
+  Práticas: DDD estratégico (linguagem ubíqua em docs/ddd/glossario.md), BDD e fatiamento
+  vertical — cada change entrega uma fatia ponta a ponta (HTTP -> domínio -> repositório)
+  com cenário Gherkin + testes de unidade, escrita com TDD (teste antes do código).
+  Termos da linguagem ubíqua em português (chamado, prioridade, prazo de SLA); identificadores
+  de código em inglês (Ticket, Priority, slaDueAt).
+
+rules:
+  proposal:
+    - Descrever a fatia vertical entregue e o que fica fora do escopo
+  tasks:
+    - Cada tarefa deve dizer como será verificada (teste de unidade, cenário BDD ou HTTP)

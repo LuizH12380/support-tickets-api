@@ -1,0 +1,36 @@
+{
+  "name": "support-tickets-api",
+  "version": "0.1.0",
+  "description": "API fictícia de chamados de suporte para praticar DDD estratégico, BDD e fatiamento vertical.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "author": "Luiz Henrique de Jesus",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . && tsc --noEmit",
+    "test": "npm run test:unit && npm run test:bdd",
+    "test:unit": "vitest run",
+    "test:bdd": "cucumber-js",
+    "spec:validate": "openspec validate --all --strict"
+  },
+  "dependencies": {
+    "fastify": "^5.12.8"
+  },
+  "devDependencies": {
+    "@cucumber/cucumber": "^13.3.0",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
+    "eslint": "^10.16.0",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}
