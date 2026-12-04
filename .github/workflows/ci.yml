@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      OPENSPEC_TELEMETRY: '0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Lint e typecheck
+        run: npm run lint
+
+      - name: Testes de unidade e HTTP (vitest)
+        run: npm run test:unit
+
+      - name: Cenários BDD (cucumber)
+        run: npm run test:bdd
+
+      - name: Validar specs OpenSpec
+        run: |
+          npm i -g @fission-ai/openspec@2.2.0
+          openspec validate --all --strict
