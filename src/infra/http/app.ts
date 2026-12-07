@@ -1,3 +1,5 @@
+import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { ChangeTicketPriority } from '../../application/change-ticket-priority.js';
 import { GetTicket, TicketNotFoundError } from '../../application/get-ticket.js';
@@ -10,15 +12,16 @@ import type {
 } from '../../application/ports.js';
 import { DomainValidationError } from '../../domain/errors.js';
 import { defaultSlaPolicy, type SlaPolicy } from '../../domain/sla-policy.js';
-import {
-  DESCRIPTION_MAX_LENGTH,
-  REASON_MAX_LENGTH,
-  TITLE_MAX_LENGTH,
-} from '../../domain/ticket.js';
 import { SystemClock } from '../clock.js';
 import { InMemoryEventPublisher } from '../events/in-memory-event-publisher.js';
 import { RandomUuidGenerator } from '../id-generator.js';
 import { InMemoryTicketRepository } from '../persistence/in-memory-ticket-repository.js';
+import {
+  changePrioritySchema,
+  getTicketSchema,
+  healthSchema,
+  openTicketSchema,
+} from './schemas.js';
 
 export interface AppDeps {
   repository: TicketRepository;
@@ -28,42 +31,6 @@ export interface AppDeps {
   slaPolicy: SlaPolicy;
   logger: boolean;
 }
-
-const openTicketSchema = {
-  body: {
-    type: 'object',
-    required: ['title', 'description', 'priority'],
-    additionalProperties: false,
-    properties: {
-      title: { type: 'string', minLength: 1, maxLength: TITLE_MAX_LENGTH },
-      description: { type: 'string', minLength: 1, maxLength: DESCRIPTION_MAX_LENGTH },
-      // Valores aceitos são validados pelo value object Priority (com ou sem acento).
-      priority: { type: 'string', minLength: 1, maxLength: 20 },
-    },
-  },
-} as const;
-
-const ticketIdSchema = {
-  params: {
-    type: 'object',
-    required: ['id'],
-    properties: { id: { type: 'string', minLength: 1, maxLength: 64 } },
-  },
-} as const;
-
-const changePrioritySchema = {
-  ...ticketIdSchema,
-  body: {
-    type: 'object',
-    required: ['priority'],
-    additionalProperties: false,
-    properties: {
-      priority: { type: 'string', minLength: 1, maxLength: 20 },
-      // Em branco após trim é rejeitado pelo domínio.
-      reason: { type: 'string', minLength: 1, maxLength: REASON_MAX_LENGTH },
-    },
-  },
-} as const;
 
 interface ChangePriorityBody {
   priority: string;
@@ -87,6 +54,24 @@ export function buildApp(overrides: Partial<AppDeps> = {}): FastifyInstance {
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   });
 
+  // Documentação OpenAPI gerada a partir dos schemas das rotas (registrada antes delas).
+  app.register(swagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: {
+        title: 'support-tickets-api',
+        description:
+          'API fictícia de chamados de suporte (contexto Atendimento): prioridade, prazo de SLA e histórico.',
+        version: '0.2.0',
+      },
+      tags: [
+        { name: 'chamados', description: 'Abertura, consulta e mudança de prioridade' },
+        { name: 'operação', description: 'Saúde do serviço' },
+      ],
+    },
+  });
+  app.register(swaggerUi, { routePrefix: '/docs' });
+
   const openTicket = new OpenTicket(deps);
   const getTicket = new GetTicket(deps);
   const changeTicketPriority = new ChangeTicketPriority(deps);
@@ -109,29 +94,32 @@ export function buildApp(overrides: Partial<AppDeps> = {}): FastifyInstance {
     return reply.status(500).send({ error: 'internal_error', message: 'erro interno' });
   });
 
-  app.get('/health', async () => ({ status: 'ok' }));
+  // Rotas num plugin registrado depois do swagger, para que o hook onRoute as documente.
+  app.register(async (api) => {
+    api.get('/health', { schema: healthSchema }, async () => ({ status: 'ok' }));
 
-  app.post<{ Body: OpenTicketInput }>(
-    '/tickets',
-    { schema: openTicketSchema },
-    async (request, reply) => {
-      const ticket = await openTicket.execute(request.body);
-      return reply.status(201).header('location', `/tickets/${ticket.id}`).send(ticket);
-    },
-  );
+    api.post<{ Body: OpenTicketInput }>(
+      '/tickets',
+      { schema: openTicketSchema },
+      async (request, reply) => {
+        const ticket = await openTicket.execute(request.body);
+        return reply.status(201).header('location', `/tickets/${ticket.id}`).send(ticket);
+      },
+    );
 
-  app.get<{ Params: { id: string } }>(
-    '/tickets/:id',
-    { schema: ticketIdSchema },
-    async (request) => getTicket.execute(request.params.id),
-  );
+    api.get<{ Params: { id: string } }>(
+      '/tickets/:id',
+      { schema: getTicketSchema },
+      async (request) => getTicket.execute(request.params.id),
+    );
 
-  app.patch<{ Params: { id: string }; Body: ChangePriorityBody }>(
-    '/tickets/:id/priority',
-    { schema: changePrioritySchema },
-    async (request) =>
-      changeTicketPriority.execute({ ticketId: request.params.id, ...request.body }),
-  );
+    api.patch<{ Params: { id: string }; Body: ChangePriorityBody }>(
+      '/tickets/:id/priority',
+      { schema: changePrioritySchema },
+      async (request) =>
+        changeTicketPriority.execute({ ticketId: request.params.id, ...request.body }),
+    );
+  });
 
   return app;
 }
