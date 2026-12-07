@@ -11,13 +11,17 @@ A coluna "No código" mostra o nome do identificador correspondente.
 | **Descrição** | `description` | Detalhamento livre do problema (1 a 5000 caracteres). |
 | **Prioridade** | `Priority` | Grau de urgência do chamado: `baixa`, `média`, `alta` ou `crítica`. Value object imutável. |
 | **Política de SLA** | `SlaPolicy` | Regra que define quanto tempo o time tem para resolver um chamado, conforme a prioridade. |
-| **Prazo de SLA** | `slaDueAt` | Instante-limite para resolver o chamado: momento da abertura + tempo definido pela política de SLA. |
+| **Prazo de SLA** | `slaDueAt` | Instante-limite para resolver o chamado: momento da abertura + tempo definido pela política de SLA para a prioridade **atual**. |
 | **Status** | `TicketStatus` | Situação do chamado no ciclo de vida. Nesta fatia existe apenas `aberto`; `fechado` vem depois. |
 | **Aberto em** | `openedAt` | Instante em que o chamado foi aberto, fornecido pelo relógio. |
 | **Chamado aberto** (evento) | `TicketOpened` | Evento de domínio publicado quando um chamado é aberto. Outros contextos (ex.: Notificações) podem reagir a ele. |
+| **Mudar prioridade** | `ChangeTicketPriority` / `Ticket.changePriority()` | Ato de corrigir a prioridade de um chamado já aberto, com motivo opcional. Recalcula o prazo de SLA **a partir da abertura** (ADR 0002). Pedir a prioridade atual não muda nada. |
+| **Motivo** | `reason` | Justificativa livre de uma mudança de prioridade (1 a 500 caracteres). Opcional. |
+| **Histórico de prioridade** | `priorityHistory` / `PriorityChange` | Lista cronológica e só de acréscimo das mudanças de prioridade de um chamado: de, para, motivo, quando, prazo anterior e novo prazo. |
+| **Prioridade alterada** (evento) | `TicketPriorityChanged` | Evento de domínio publicado a cada mudança efetiva de prioridade, com prioridades e prazos anterior e novo. |
 | **Relógio** | `Clock` | Fonte do "agora". Injetável para tornar o cálculo de prazo determinístico em testes. |
 | **Repositório de chamados** | `TicketRepository` | Porta (interface) para guardar e recuperar chamados; a implementação atual é em memória. |
-| **SLA estourado** | — (futuro) | Situação em que o prazo de SLA passou e o chamado ainda não foi fechado. |
+| **SLA estourado** | — (futuro) | Situação em que o prazo de SLA passou e o chamado ainda não foi fechado. Pode acontecer no próprio instante em que a prioridade sobe. |
 
 ## Política de SLA vigente
 
@@ -29,9 +33,14 @@ A coluna "No código" mostra o nome do identificador correspondente.
 | baixa | 72 horas |
 
 Horas corridas (sem calendário útil) — simplificação deliberada da primeira fatia.
+Ao mudar a prioridade, o prazo é recalculado com a nova linha da tabela, sempre a partir da
+abertura (ex.: `baixa` aberta às 09:00 e elevada a `crítica` às 10:30 vence às 13:00).
+
 
 ## Termos que evitamos
 
 - "Ticket", "issue", "ocorrência" em conversas — usamos **chamado**.
 - "Urgência" como sinônimo solto — usamos **prioridade**.
 - "Deadline" — usamos **prazo de SLA**.
+- "Reclassificar", "escalar" para a troca de urgência — usamos **mudar prioridade**
+  ("escalar" fica reservado para passar o chamado a outro nível de atendimento, se um dia existir).
