@@ -43,6 +43,7 @@ describe('casos de uso de chamado', () => {
       status: 'aberto',
       openedAt: '2026-01-10T09:00:00.000Z',
       slaDueAt: '2026-01-11T09:00:00.000Z',
+      priorityHistory: [],
     });
     expect(await repository.count()).toBe(1);
     expect(events.published.map((e) => e.type)).toEqual(['TicketOpened']);

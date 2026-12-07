@@ -13,10 +13,12 @@ const validBody = {
 describe('HTTP /tickets', () => {
   let app: FastifyInstance;
   let repository: InMemoryTicketRepository;
+  let clock: FixedClock;
 
   beforeEach(async () => {
     repository = new InMemoryTicketRepository();
-    app = buildApp({ clock: new FixedClock(new Date('2026-01-10T09:00:00Z')), repository });
+    clock = new FixedClock(new Date('2026-01-10T09:00:00Z'));
+    app = buildApp({ clock, repository });
     await app.ready();
   });
 
@@ -79,6 +81,95 @@ describe('HTTP /tickets', () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ error: 'validation_error' });
+  });
+
+  it('POST /tickets devolve priorityHistory vazio', async () => {
+    const res = await app.inject({ method: 'POST', url: '/tickets', payload: validBody });
+    expect(res.json().priorityHistory).toEqual([]);
+  });
+
+  describe('PATCH /tickets/:id/priority', () => {
+    async function openLow(): Promise<string> {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/tickets',
+        payload: { ...validBody, priority: 'baixa' },
+      });
+      return res.json().id;
+    }
+
+    it('responde 200 com prioridade, prazo e histórico atualizados', async () => {
+      const id = await openLow();
+      clock.set(new Date('2026-01-10T10:30:00Z'));
+
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/tickets/${id}/priority`,
+        payload: { priority: 'crítica', reason: 'Diretoria parada' },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({
+        id,
+        priority: 'critica',
+        openedAt: '2026-01-10T09:00:00.000Z',
+        slaDueAt: '2026-01-10T13:00:00.000Z',
+        priorityHistory: [
+          {
+            from: 'baixa',
+            to: 'critica',
+            reason: 'Diretoria parada',
+            changedAt: '2026-01-10T10:30:00.000Z',
+            previousSlaDueAt: '2026-01-13T09:00:00.000Z',
+            slaDueAt: '2026-01-10T13:00:00.000Z',
+          },
+        ],
+      });
+    });
+
+    it('GET /tickets/:id passa a mostrar o histórico', async () => {
+      const id = await openLow();
+      const patched = await app.inject({
+        method: 'PATCH',
+        url: `/tickets/${id}/priority`,
+        payload: { priority: 'alta' },
+      });
+      const res = await app.inject({ method: 'GET', url: `/tickets/${id}` });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual(patched.json());
+      expect(res.json().priorityHistory).toHaveLength(1);
+      expect(res.json().priorityHistory[0].reason).toBeNull();
+    });
+
+    it('responde 404 para chamado inexistente', async () => {
+      const res = await app.inject({
+        method: 'PATCH',
+        url: '/tickets/nao-existe/priority',
+        payload: { priority: 'alta' },
+      });
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toMatchObject({ error: 'not_found' });
+    });
+
+    it.each([
+      ['sem prioridade', {}],
+      ['prioridade não-string', { priority: 3 }],
+      ['prioridade desconhecida', { priority: 'urgentíssima' }],
+      ['motivo vazio', { priority: 'alta', reason: '' }],
+      ['motivo só com espaços', { priority: 'alta', reason: '   ' }],
+      ['motivo longo demais', { priority: 'alta', reason: 'x'.repeat(501) }],
+      ['campo desconhecido', { priority: 'alta', status: 'fechado' }],
+    ])('responde 400 quando %s, sem alterar o chamado', async (_name, payload) => {
+      const id = await openLow();
+      const res = await app.inject({ method: 'PATCH', url: `/tickets/${id}/priority`, payload });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: 'validation_error' });
+      const stored = (await app.inject({ method: 'GET', url: `/tickets/${id}` })).json();
+      expect(stored.priority).toBe('baixa');
+      expect(stored.priorityHistory).toEqual([]);
+    });
   });
 
   it('GET /health responde ok', async () => {
