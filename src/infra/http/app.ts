@@ -1,4 +1,5 @@
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import { ChangeTicketPriority } from '../../application/change-ticket-priority.js';
 import { GetTicket, TicketNotFoundError } from '../../application/get-ticket.js';
 import { OpenTicket, type OpenTicketInput } from '../../application/open-ticket.js';
 import type {
@@ -9,7 +10,11 @@ import type {
 } from '../../application/ports.js';
 import { DomainValidationError } from '../../domain/errors.js';
 import { defaultSlaPolicy, type SlaPolicy } from '../../domain/sla-policy.js';
-import { DESCRIPTION_MAX_LENGTH, TITLE_MAX_LENGTH } from '../../domain/ticket.js';
+import {
+  DESCRIPTION_MAX_LENGTH,
+  REASON_MAX_LENGTH,
+  TITLE_MAX_LENGTH,
+} from '../../domain/ticket.js';
 import { SystemClock } from '../clock.js';
 import { InMemoryEventPublisher } from '../events/in-memory-event-publisher.js';
 import { RandomUuidGenerator } from '../id-generator.js';
@@ -46,6 +51,25 @@ const ticketIdSchema = {
   },
 } as const;
 
+const changePrioritySchema = {
+  ...ticketIdSchema,
+  body: {
+    type: 'object',
+    required: ['priority'],
+    additionalProperties: false,
+    properties: {
+      priority: { type: 'string', minLength: 1, maxLength: 20 },
+      // Em branco após trim é rejeitado pelo domínio.
+      reason: { type: 'string', minLength: 1, maxLength: REASON_MAX_LENGTH },
+    },
+  },
+} as const;
+
+interface ChangePriorityBody {
+  priority: string;
+  reason?: string;
+}
+
 /** Composition root HTTP: liga Fastify aos casos de uso. Dependências são injetáveis. */
 export function buildApp(overrides: Partial<AppDeps> = {}): FastifyInstance {
   const deps: AppDeps = {
@@ -65,6 +89,7 @@ export function buildApp(overrides: Partial<AppDeps> = {}): FastifyInstance {
 
   const openTicket = new OpenTicket(deps);
   const getTicket = new GetTicket(deps);
+  const changeTicketPriority = new ChangeTicketPriority(deps);
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error.validation || error instanceof DomainValidationError) {
@@ -99,6 +124,13 @@ export function buildApp(overrides: Partial<AppDeps> = {}): FastifyInstance {
     '/tickets/:id',
     { schema: ticketIdSchema },
     async (request) => getTicket.execute(request.params.id),
+  );
+
+  app.patch<{ Params: { id: string }; Body: ChangePriorityBody }>(
+    '/tickets/:id/priority',
+    { schema: changePrioritySchema },
+    async (request) =>
+      changeTicketPriority.execute({ ticketId: request.params.id, ...request.body }),
   );
 
   return app;
