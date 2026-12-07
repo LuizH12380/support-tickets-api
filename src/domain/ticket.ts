@@ -5,6 +5,7 @@ import type { SlaPolicy } from './sla-policy.js';
 
 export const TITLE_MAX_LENGTH = 120;
 export const DESCRIPTION_MAX_LENGTH = 5000;
+export const REASON_MAX_LENGTH = 500;
 
 export type TicketStatus = 'aberto';
 
@@ -17,6 +18,24 @@ export interface OpenTicketProps {
   slaPolicy: SlaPolicy;
 }
 
+export interface ChangePriorityProps {
+  priority: Priority;
+  changedAt: Date;
+  slaPolicy: SlaPolicy;
+  /** Motivo opcional da mudança (1 a 500 caracteres quando informado). */
+  reason?: string;
+}
+
+/** Uma entrada do histórico de prioridade (datas em ISO 8601 UTC). */
+export interface PriorityChange {
+  from: PriorityCode;
+  to: PriorityCode;
+  reason: string | null;
+  changedAt: string;
+  previousSlaDueAt: string;
+  slaDueAt: string;
+}
+
 /** Representação plana usada pela persistência. */
 export interface TicketSnapshot {
   id: string;
@@ -26,6 +45,7 @@ export interface TicketSnapshot {
   status: TicketStatus;
   openedAt: string;
   slaDueAt: string;
+  priorityHistory: PriorityChange[];
 }
 
 function requireText(field: string, value: string, max: number): string {
@@ -47,11 +67,16 @@ export class Ticket {
     readonly id: string,
     readonly title: string,
     readonly description: string,
-    readonly priority: Priority,
+    private currentPriority: Priority,
     readonly status: TicketStatus,
     private readonly openedAtMs: number,
-    private readonly slaDueAtMs: number,
+    private slaDueAtMs: number,
+    private readonly history: PriorityChange[],
   ) {}
+
+  get priority(): Priority {
+    return this.currentPriority;
+  }
 
   get openedAt(): Date {
     return new Date(this.openedAtMs);
@@ -74,6 +99,7 @@ export class Ticket {
       'aberto',
       props.openedAt.getTime(),
       slaDueAt.getTime(),
+      [],
     );
     ticket.events.push({
       type: 'TicketOpened',
@@ -83,6 +109,43 @@ export class Ticket {
       occurredAt: ticket.openedAt,
     });
     return ticket;
+  }
+
+  /**
+   * Muda a prioridade e recalcula o prazo de SLA a partir da abertura (ADR 0002).
+   * Pedir a prioridade atual é no-op: sem histórico e sem evento.
+   */
+  changePriority(props: ChangePriorityProps): void {
+    const reason =
+      props.reason === undefined ? null : requireText('motivo', props.reason, REASON_MAX_LENGTH);
+    if (props.priority.equals(this.currentPriority)) {
+      return;
+    }
+
+    const from = this.currentPriority;
+    const previousSlaDueAt = this.slaDueAt;
+    const slaDueAt = props.slaPolicy.dueAt(props.priority, this.openedAt);
+
+    this.currentPriority = props.priority;
+    this.slaDueAtMs = slaDueAt.getTime();
+    this.history.push({
+      from: from.code,
+      to: props.priority.code,
+      reason,
+      changedAt: props.changedAt.toISOString(),
+      previousSlaDueAt: previousSlaDueAt.toISOString(),
+      slaDueAt: slaDueAt.toISOString(),
+    });
+    this.events.push({
+      type: 'TicketPriorityChanged',
+      ticketId: this.id,
+      from: from.code,
+      to: props.priority.code,
+      reason,
+      previousSlaDueAt,
+      slaDueAt,
+      occurredAt: new Date(props.changedAt.getTime()),
+    });
   }
 
   /** Reconstrói um chamado já existente (sem gerar eventos). */
@@ -95,6 +158,8 @@ export class Ticket {
       snapshot.status,
       Date.parse(snapshot.openedAt),
       Date.parse(snapshot.slaDueAt),
+      // Snapshots gravados antes do histórico existir não têm o campo.
+      (snapshot.priorityHistory ?? []).map((entry) => ({ ...entry })),
     );
   }
 
@@ -114,6 +179,7 @@ export class Ticket {
       status: this.status,
       openedAt: this.openedAt.toISOString(),
       slaDueAt: this.slaDueAt.toISOString(),
+      priorityHistory: this.history.map((entry) => ({ ...entry })),
     };
   }
 }

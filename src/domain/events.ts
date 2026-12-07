@@ -13,4 +13,15 @@ export interface TicketOpened extends DomainEvent {
   readonly slaDueAt: Date;
 }
 
-export type TicketEvent = TicketOpened;
+/** Publicado quando a prioridade de um chamado muda de fato (termo ubíquo: "Prioridade alterada"). */
+export interface TicketPriorityChanged extends DomainEvent {
+  readonly type: 'TicketPriorityChanged';
+  readonly ticketId: string;
+  readonly from: PriorityCode;
+  readonly to: PriorityCode;
+  readonly reason: string | null;
+  readonly previousSlaDueAt: Date;
+  readonly slaDueAt: Date;
+}
+
+export type TicketEvent = TicketOpened | TicketPriorityChanged;
