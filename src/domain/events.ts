@@ -24,4 +24,14 @@ export interface TicketPriorityChanged extends DomainEvent {
   readonly slaDueAt: Date;
 }
 
-export type TicketEvent = TicketOpened | TicketPriorityChanged;
+/** Publicado quando um chamado é fechado (termo ubíquo: "Chamado fechado"). */
+export interface TicketClosed extends DomainEvent {
+  readonly type: 'TicketClosed';
+  readonly ticketId: string;
+  readonly closedAt: Date;
+  readonly slaDueAt: Date;
+  /** O prazo de SLA já tinha passado no fechamento. */
+  readonly slaBreached: boolean;
+}
+
+export type TicketEvent = TicketOpened | TicketPriorityChanged | TicketClosed;
