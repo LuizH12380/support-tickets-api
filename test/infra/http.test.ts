@@ -172,6 +172,128 @@ describe('HTTP /tickets', () => {
     });
   });
 
+  describe('POST /tickets/:id/close', () => {
+    async function open(priority = 'alta'): Promise<string> {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/tickets',
+        payload: { ...validBody, priority },
+      });
+      return res.json().id;
+    }
+
+    it('responde 200 com status fechado, closedAt e slaBreached', async () => {
+      const id = await open();
+      clock.set(new Date('2026-01-10T11:00:00Z'));
+
+      const res = await app.inject({ method: 'POST', url: `/tickets/${id}/close` });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({
+        id,
+        status: 'fechado',
+        closedAt: '2026-01-10T11:00:00.000Z',
+        slaBreached: false,
+      });
+      const stored = (await app.inject({ method: 'GET', url: `/tickets/${id}` })).json();
+      expect(stored).toEqual(res.json());
+    });
+
+    it('é idempotente: fechar de novo mantém o closedAt', async () => {
+      const id = await open();
+      clock.set(new Date('2026-01-10T11:00:00Z'));
+      const first = await app.inject({ method: 'POST', url: `/tickets/${id}/close` });
+      clock.set(new Date('2026-01-10T12:00:00Z'));
+      const second = await app.inject({ method: 'POST', url: `/tickets/${id}/close` });
+
+      expect(second.statusCode).toBe(200);
+      expect(second.json()).toEqual(first.json());
+    });
+
+    it('responde 404 para chamado inexistente', async () => {
+      const res = await app.inject({ method: 'POST', url: '/tickets/nao-existe/close' });
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toMatchObject({ error: 'not_found' });
+    });
+
+    it('PATCH /tickets/:id/priority em chamado fechado responde 409 ticket_closed', async () => {
+      const id = await open('baixa');
+      await app.inject({ method: 'POST', url: `/tickets/${id}/close` });
+
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/tickets/${id}/priority`,
+        payload: { priority: 'critica' },
+      });
+
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ error: 'ticket_closed' });
+      const stored = (await app.inject({ method: 'GET', url: `/tickets/${id}` })).json();
+      expect(stored.priority).toBe('baixa');
+      expect(stored.priorityHistory).toEqual([]);
+    });
+
+    it('PATCH com prioridade inválida em chamado fechado continua 400', async () => {
+      const id = await open('baixa');
+      await app.inject({ method: 'POST', url: `/tickets/${id}/close` });
+      const res = await app.inject({
+        method: 'PATCH',
+        url: `/tickets/${id}/priority`,
+        payload: { priority: 'urgentíssima' },
+      });
+      expect(res.statusCode).toBe(400);
+    });
+  });
+
+  describe('slaBreached e GET /tickets/sla-breached', () => {
+    async function open(title: string, priority: string): Promise<string> {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/tickets',
+        payload: { ...validBody, title, priority },
+      });
+      return res.json().id;
+    }
+
+    it('chamado recém-aberto tem closedAt null e slaBreached false', async () => {
+      const res = await app.inject({ method: 'POST', url: '/tickets', payload: validBody });
+      expect(res.json()).toMatchObject({ closedAt: null, slaBreached: false });
+    });
+
+    it('GET /tickets/:id marca slaBreached quando o prazo passou', async () => {
+      const id = await open('Servidor', 'critica');
+      clock.set(new Date('2026-01-10T13:01:00Z'));
+      const res = await app.inject({ method: 'GET', url: `/tickets/${id}` });
+      expect(res.json().slaBreached).toBe(true);
+    });
+
+    it('lista só abertos vencidos, do mais atrasado ao menos atrasado', async () => {
+      await open('Impressora do RH', 'alta');
+      await open('Sistema de ponto', 'critica');
+      await open('Troca de mouse', 'media');
+      const closed = await open('Wi-Fi', 'critica');
+      await app.inject({ method: 'POST', url: `/tickets/${closed}/close` });
+      clock.set(new Date('2026-01-10T18:00:00Z'));
+
+      const res = await app.inject({ method: 'GET', url: '/tickets/sla-breached' });
+
+      expect(res.statusCode).toBe(200);
+      const { items } = res.json();
+      expect(items.map((t: { title: string }) => t.title)).toEqual([
+        'Sistema de ponto',
+        'Impressora do RH',
+      ]);
+      expect(items.every((t: { slaBreached: boolean }) => t.slaBreached)).toBe(true);
+    });
+
+    it('responde items vazio quando nada venceu', async () => {
+      await open('Troca de mouse', 'media');
+      const res = await app.inject({ method: 'GET', url: '/tickets/sla-breached' });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ items: [] });
+    });
+  });
+
   it('GET /health responde ok', async () => {
     const res = await app.inject({ method: 'GET', url: '/health' });
     expect(res.statusCode).toBe(200);
