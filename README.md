@@ -9,21 +9,24 @@
 
 Backend pequeno de **chamados de suporte** genérico e fictício: abrir um chamado com
 prioridade (baixa, média, alta, crítica), saber já na abertura qual é o **prazo de SLA** e
-**mudar a prioridade** depois, com o prazo recalculado e um histórico auditável.
+**mudar a prioridade** depois, com o prazo recalculado e um histórico auditável, **fechar** o
+chamado quando resolvido e ver quais chamados estão com o **SLA estourado**.
 
 > Domínio 100% inventado para estudo. Não representa nenhum sistema, empresa ou cliente real.
 
 ## Destaques
 
 - **DDD de verdade, não só pastas:** agregado `Ticket` que protege a invariante
-  prioridade ↔ prazo de SLA ↔ histórico, value object `Priority`, política `SlaPolicy`,
-  eventos de domínio (`TicketOpened`, `TicketPriorityChanged`) e
+  prioridade ↔ prazo de SLA ↔ histórico ↔ status (fechado não muda prioridade), value object
+  `Priority`, política `SlaPolicy`, eventos de domínio (`TicketOpened`, `TicketPriorityChanged`,
+  `TicketClosed`) e
   [linguagem ubíqua](docs/ddd/glossario.md) documentada.
 - **BDD em português:** cenários Gherkin ([`features/`](features/)) executados contra a API
   HTTP real (em memória) com relógio controlado.
 - **Spec-Driven Development:** cada fatia nasce como change [OpenSpec](openspec/) validada no CI
   e é arquivada como spec viva.
-- **Decisões registradas:** [ADRs](docs/adr/README.md), como o recálculo do SLA a partir da abertura.
+- **Decisões registradas:** [ADRs](docs/adr/README.md), como o recálculo do SLA a partir da abertura
+  e o `slaBreached` calculado na leitura (sem job de fundo).
 - **Contrato navegável:** OpenAPI 3.1 gerado dos próprios schemas de validação, com Swagger UI em `/docs`.
 - **TDD e regra de dependência verificada:** testes antes do código; o ESLint impede o domínio de importar infra.
 
@@ -34,12 +37,13 @@ prioridade (baixa, média, alta, crítica), saber já na abertura qual é o **pr
 - **DDD estratégico** — linguagem ubíqua, contexto delimitado *Atendimento* e mapa de
   contextos com subdomínios core/supporting/generic ([`docs/ddd/`](docs/ddd/)).
   No nível tático: agregado `Ticket`, value object `Priority`, política `SlaPolicy`
-  e eventos de domínio `TicketOpened` e `TicketPriorityChanged`.
+  e eventos de domínio `TicketOpened`, `TicketPriorityChanged` e `TicketClosed`.
 - **BDD** — o comportamento é descrito em cenários Gherkin em português
   ([`features/`](features/)) que rodam contra a API HTTP real (em memória).
 - **Fatiamento vertical** — cada entrega atravessa todas as camadas
   (HTTP → caso de uso → domínio → repositório) e é especificada como uma change
-  [OpenSpec](openspec/). Fatias entregues: `add-open-ticket` e `change-ticket-priority`.
+  [OpenSpec](openspec/). Fatias entregues: `add-open-ticket`, `change-ticket-priority` e
+  `close-ticket-and-sla-breach`.
 
 Tudo feito com TDD: cenários e testes foram escritos (e falharam) antes do código.
 
@@ -55,13 +59,13 @@ flowchart LR
         clock["clock.ts<br/>SystemClock / FixedClock"]
     end
     subgraph application["application"]
-        uc["Casos de uso<br/>OpenTicket · GetTicket<br/>ChangeTicketPriority"]
+        uc["Casos de uso<br/>OpenTicket · GetTicket<br/>ChangeTicketPriority · CloseTicket<br/>ListSlaBreachedTickets"]
         ports["Portas<br/>TicketRepository · Clock<br/>IdGenerator · DomainEventPublisher"]
     end
     subgraph domain["domain"]
-        ticket["Ticket (agregado)<br/>priorityHistory"]
+        ticket["Ticket (agregado)<br/>priorityHistory · close()<br/>isSlaBreached()"]
         vo["Priority · SlaPolicy"]
-        ev["Eventos<br/>TicketOpened<br/>TicketPriorityChanged"]
+        ev["Eventos<br/>TicketOpened<br/>TicketPriorityChanged<br/>TicketClosed"]
     end
 
     client --> http --> uc
@@ -99,7 +103,8 @@ npm run spec:validate  # openspec validate --all --strict (requer o CLI openspec
 
 ## Exemplo de uso
 
-Saídas abaixo copiadas de uma execução real (`npm start`, 2026-12-07).
+Saídas abaixo copiadas de execuções reais (`npm start`). As duas primeiras são de 2026-12-07
+(v0.2.0); desde a v0.3.0 toda resposta de chamado também traz `closedAt` e `slaBreached`.
 
 Abrir um chamado de prioridade baixa:
 
@@ -146,6 +151,43 @@ curl -s -X PATCH http://127.0.0.1:3000/tickets/00000000-0000-4000-8000-000000000
 # {"error":"not_found","message":"chamado não encontrado: 00000000-0000-4000-8000-000000000000"}
 ```
 
+### Fechar chamado e SLA estourado
+
+Saídas de uma execução real em 2026-12-09 (v0.3.0). Abrir um chamado crítico e fechá-lo:
+
+```bash
+curl -s -X POST http://127.0.0.1:3000/tickets/9e0ddc18-b2c5-4099-b622-ee0713fa900f/close
+```
+
+```json
+{"id":"9e0ddc18-b2c5-4099-b622-ee0713fa900f","title":"Sistema de ponto fora","description":"Ninguém consegue bater o ponto","priority":"critica","status":"fechado","openedAt":"2026-12-09T17:11:51.099Z","slaDueAt":"2026-12-09T21:11:51.099Z","priorityHistory":[],"closedAt":"2026-12-09T17:11:51.129Z","slaBreached":false}
+```
+
+O fechamento publica `TicketClosed`. Fechar de novo responde `200` com o mesmo corpo (mesmo
+`closedAt`, sem novo evento). Chamado fechado não muda de prioridade:
+
+```bash
+curl -s -X PATCH http://127.0.0.1:3000/tickets/9e0ddc18-b2c5-4099-b622-ee0713fa900f/priority \
+  -H 'content-type: application/json' -d '{"priority":"baixa"}'
+# {"error":"ticket_closed","message":"chamado fechado não aceita mudança de prioridade: 9e0ddc18-b2c5-4099-b622-ee0713fa900f"}
+
+curl -s -X POST http://127.0.0.1:3000/tickets/00000000-0000-4000-8000-000000000000/close
+# {"error":"not_found","message":"chamado não encontrado: 00000000-0000-4000-8000-000000000000"}
+```
+
+`slaBreached` é calculado na leitura ([ADR 0003](docs/adr/0003-fechamento-e-sla-estourado.md)):
+para chamado aberto, `true` quando agora já passou de `slaDueAt`; para chamado fechado,
+`true` quando o fechamento aconteceu depois do prazo (fica congelado). Os chamados
+**abertos** com SLA estourado, do mais atrasado ao menos atrasado, ficam em:
+
+```bash
+curl -s http://127.0.0.1:3000/tickets/sla-breached
+# {"items":[]}   (nessa execução nenhum prazo tinha vencido; com prazos vencidos, items traz os chamados)
+```
+
+Os cenários de [`features/sla-estourado.feature`](features/sla-estourado.feature) mostram a
+listagem com prazos vencidos usando relógio controlado.
+
 ### Documentação interativa (OpenAPI)
 
 Com a API no ar, abra <http://127.0.0.1:3000/docs> (Swagger UI). O documento OpenAPI 3.1
@@ -157,8 +199,10 @@ validam as requisições — não há contrato escrito à mão para ficar desatu
 | Método | Rota | Sucesso | Erros |
 |--------|------|---------|-------|
 | `POST` | `/tickets` | `201` + header `location` | `400 validation_error` |
-| `GET` | `/tickets/:id` | `200` (inclui `priorityHistory`) | `404 not_found` |
-| `PATCH` | `/tickets/:id/priority` | `200` | `400 validation_error`, `404 not_found` |
+| `GET` | `/tickets/:id` | `200` (inclui `priorityHistory`, `closedAt`, `slaBreached`) | `404 not_found` |
+| `PATCH` | `/tickets/:id/priority` | `200` | `400 validation_error`, `404 not_found`, `409 ticket_closed` |
+| `POST` | `/tickets/:id/close` | `200` (idempotente) | `404 not_found` |
+| `GET` | `/tickets/sla-breached` | `200 {"items":[...]}` | — |
 | `GET` | `/health` | `200 {"status":"ok"}` | — |
 | `GET` | `/docs` | Swagger UI (`/docs/json`: OpenAPI 3.1) | — |
 
@@ -166,7 +210,8 @@ Corpo do `POST`: `title` (1–120 caracteres), `description` (1–5000) e `prior
 (`baixa`, `media`, `alta`, `critica`; as formas com acento também são aceitas).
 Corpo do `PATCH`: `priority` e `reason` opcional (1–500 caracteres). Cada entrada de
 `priorityHistory` tem `from`, `to`, `reason` (ou `null`), `changedAt`, `previousSlaDueAt` e
-`slaDueAt`. Datas em ISO 8601 UTC.
+`slaDueAt`. Todo chamado tem `status` (`aberto` ou `fechado`), `closedAt` (`null` enquanto
+aberto) e `slaBreached`. O `POST /tickets/:id/close` não tem corpo. Datas em ISO 8601 UTC.
 
 ### Política de SLA
 
@@ -185,7 +230,8 @@ usam um `FixedClock` e os prazos são determinísticos.
 ```text
 src/
   domain/          # Ticket (agregado), Priority, SlaPolicy, eventos, erros — sem dependências externas
-  application/     # casos de uso (OpenTicket, GetTicket, ChangeTicketPriority) e portas
+  application/     # casos de uso (OpenTicket, GetTicket, ChangeTicketPriority, CloseTicket,
+                   #   ListSlaBreachedTickets) e portas
   infra/
     http/          # Fastify: rotas, mapeamento de erros (composition root), schemas.ts (validação + OpenAPI)
     persistence/   # InMemoryTicketRepository
@@ -206,7 +252,8 @@ importa `infra`) é verificada pelo ESLint.
 ## Documentação
 
 - ADRs: [`docs/adr/`](docs/adr/README.md) — [0001 — Escolha de stack](docs/adr/0001-escolha-de-stack.md),
-  [0002 — Recálculo do SLA ao mudar prioridade](docs/adr/0002-recalculo-de-sla-ao-mudar-prioridade.md)
+  [0002 — Recálculo do SLA ao mudar prioridade](docs/adr/0002-recalculo-de-sla-ao-mudar-prioridade.md),
+  [0003 — Fechamento e SLA estourado](docs/adr/0003-fechamento-e-sla-estourado.md)
 - DDD: [glossário](docs/ddd/glossario.md) e [mapa de contextos](docs/ddd/context-map.md)
 - OpenSpec: [`openspec/specs/`](openspec/specs/) (specs vivas) e [`openspec/changes/`](openspec/changes/) (histórico de changes)
 - API: OpenAPI 3.1 + Swagger UI em `/docs` com o servidor no ar
@@ -218,12 +265,18 @@ importa `infra`) é verificada pelo ESLint.
 - [x] **Mudar prioridade** — `PATCH /tickets/:id/priority`, prazo recalculado a partir da
   abertura, histórico e evento `TicketPriorityChanged` (v0.2.0)
 - [x] **Documentação OpenAPI** em `/docs` (v0.2.0)
-- [ ] **Fechar chamado** — `POST /tickets/:id/close`, status `fechado`, registra `closedAt`
-  e bloqueia mudança de prioridade em chamado fechado.
-- [ ] **SLA estourado** — indicar `slaBreached` na consulta e listar chamados abertos com prazo vencido.
+- [x] **Fechar chamado** — `POST /tickets/:id/close`, status `fechado`, registra `closedAt`,
+  evento `TicketClosed` e bloqueia mudança de prioridade em chamado fechado (v0.3.0)
+- [x] **SLA estourado** — `slaBreached` na consulta e `GET /tickets/sla-breached` com os
+  chamados abertos de prazo vencido (v0.3.0)
 - [ ] **Listagem** — `GET /tickets` com filtros por prioridade e status, paginada.
 - [ ] Persistência em banco (novo adaptador de `TicketRepository`) com controle de
   concorrência otimista, e publicação real de eventos para o contexto Notificações.
+- [ ] Evento `TicketSlaBreached` no instante do vencimento (exige agendador) e reabrir chamado.
+- [ ] **TypeScript 7** — o `tsc` 7.0 já compila o projeto sem erros, mas o `typescript-eslint`
+  ainda não suporta TS 7 (peer `typescript <6.1.0`). Migrar quando houver suporte ou adotar
+  TS 6 e TS 7 lado a lado (lint com a API do 6, typecheck com o 7). Até lá o Dependabot
+  ignora majors do `typescript` (PR #4 fechado).
 
 ## Licença
 

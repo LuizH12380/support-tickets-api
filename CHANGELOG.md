@@ -7,6 +7,31 @@ adota o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [0.3.0] - 2026-12-09
+
+### Adicionado
+
+- `POST /tickets/:id/close`: fecha o chamado (status `fechado`, `closedAt`), idempotente
+  (change OpenSpec `close-ticket-and-sla-breach`).
+- Evento de domínio `TicketClosed` (*Chamado fechado*), com `slaBreached` no fechamento.
+- `slaBreached` em toda resposta de chamado, calculado na leitura
+  ([ADR 0003](docs/adr/0003-fechamento-e-sla-estourado.md)).
+- `GET /tickets/sla-breached`: chamados abertos com SLA estourado, do mais atrasado ao
+  menos atrasado, em `{ "items": [...] }`.
+- Porta `TicketRepository.findOpenDueBefore()` e casos de uso `CloseTicket` e
+  `ListSlaBreachedTickets`.
+- Cenários BDD em `features/fechar-chamado.feature` e `features/sla-estourado.feature`.
+
+### Alterado
+
+- `PATCH /tickets/:id/priority` em chamado fechado responde `409 ticket_closed`.
+- Respostas de chamado passam a incluir `closedAt` e `slaBreached` (mudança aditiva); o
+  enum de `status` ganha `fechado`.
+- OpenAPI (versão 0.3.0) documenta as novas rotas, campos e o `409`.
+- Glossário DDD e mapa de contextos com *Fechar chamado*, *Chamado fechado* e *SLA estourado*.
+- Dependabot ignora majors de `@types/node` (o projeto segue Node 22) e de `typescript`
+  (TS 7 ainda sem suporte no `typescript-eslint`; registrado no roadmap).
+
 ## [0.2.0] - 2026-12-07
 
 ### Adicionado
@@ -42,6 +67,7 @@ adota o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 - Cenários BDD em português, testes vitest, CI com lint, testes e `openspec validate --strict`.
 - ADR 0001 (escolha de stack), glossário DDD e mapa de contextos.
 
-[Não lançado]: https://github.com/LuizH12380/support-tickets-api/compare/v0.2.0...HEAD
+[Não lançado]: https://github.com/LuizH12380/support-tickets-api/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/LuizH12380/support-tickets-api/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/LuizH12380/support-tickets-api/compare/f4acfb6...v0.2.0
 [0.1.0]: https://github.com/LuizH12380/support-tickets-api/commit/f4acfb6

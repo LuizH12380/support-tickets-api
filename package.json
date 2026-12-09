@@ -1,6 +1,6 @@
 {
   "name": "support-tickets-api",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "API fictícia de chamados de suporte para praticar DDD estratégico, BDD e fatiamento vertical.",
   "type": "module",
   "private": true,
