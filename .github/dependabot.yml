@@ -11,6 +11,14 @@ updates:
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]
+    ignore:
+      # O projeto roda em Node 22 (.nvmrc, engines, CI): os tipos acompanham a major do runtime.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      # TypeScript 7 (compilador nativo) ainda não é suportado pelo typescript-eslint
+      # (peer typescript <6.1.0). Reavaliar quando houver suporte — ver roadmap no README.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
