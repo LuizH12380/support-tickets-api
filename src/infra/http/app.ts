@@ -2,7 +2,9 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { ChangeTicketPriority } from '../../application/change-ticket-priority.js';
+import { CloseTicket } from '../../application/close-ticket.js';
 import { GetTicket, TicketNotFoundError } from '../../application/get-ticket.js';
+import { ListSlaBreachedTickets } from '../../application/list-sla-breached-tickets.js';
 import { OpenTicket, type OpenTicketInput } from '../../application/open-ticket.js';
 import type {
   Clock,
@@ -10,7 +12,7 @@ import type {
   IdGenerator,
   TicketRepository,
 } from '../../application/ports.js';
-import { DomainValidationError } from '../../domain/errors.js';
+import { DomainValidationError, TicketClosedError } from '../../domain/errors.js';
 import { defaultSlaPolicy, type SlaPolicy } from '../../domain/sla-policy.js';
 import { SystemClock } from '../clock.js';
 import { InMemoryEventPublisher } from '../events/in-memory-event-publisher.js';
@@ -18,8 +20,10 @@ import { RandomUuidGenerator } from '../id-generator.js';
 import { InMemoryTicketRepository } from '../persistence/in-memory-ticket-repository.js';
 import {
   changePrioritySchema,
+  closeTicketSchema,
   getTicketSchema,
   healthSchema,
+  listSlaBreachedSchema,
   openTicketSchema,
 } from './schemas.js';
 
@@ -61,11 +65,14 @@ export function buildApp(overrides: Partial<AppDeps> = {}): FastifyInstance {
       info: {
         title: 'support-tickets-api',
         description:
-          'API fictícia de chamados de suporte (contexto Atendimento): prioridade, prazo de SLA e histórico.',
-        version: '0.2.0',
+          'API fictícia de chamados de suporte (contexto Atendimento): prioridade, prazo de SLA, histórico, fechamento e SLA estourado.',
+        version: '0.3.0',
       },
       tags: [
-        { name: 'chamados', description: 'Abertura, consulta e mudança de prioridade' },
+        {
+          name: 'chamados',
+          description: 'Abertura, consulta, mudança de prioridade, fechamento e SLA estourado',
+        },
         { name: 'operação', description: 'Saúde do serviço' },
       ],
     },
@@ -75,6 +82,8 @@ export function buildApp(overrides: Partial<AppDeps> = {}): FastifyInstance {
   const openTicket = new OpenTicket(deps);
   const getTicket = new GetTicket(deps);
   const changeTicketPriority = new ChangeTicketPriority(deps);
+  const closeTicket = new CloseTicket(deps);
+  const listSlaBreached = new ListSlaBreachedTickets(deps);
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error.validation || error instanceof DomainValidationError) {
@@ -82,6 +91,9 @@ export function buildApp(overrides: Partial<AppDeps> = {}): FastifyInstance {
     }
     if (error instanceof TicketNotFoundError) {
       return reply.status(404).send({ error: 'not_found', message: error.message });
+    }
+    if (error instanceof TicketClosedError) {
+      return reply.status(409).send({ error: 'ticket_closed', message: error.message });
     }
     if (error.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
       // Ex.: JSON malformado, content-type não suportado.
@@ -107,6 +119,11 @@ export function buildApp(overrides: Partial<AppDeps> = {}): FastifyInstance {
       },
     );
 
+    // Rota estática: o Fastify a prioriza sobre /tickets/:id.
+    api.get('/tickets/sla-breached', { schema: listSlaBreachedSchema }, async () => ({
+      items: await listSlaBreached.execute(),
+    }));
+
     api.get<{ Params: { id: string } }>(
       '/tickets/:id',
       { schema: getTicketSchema },
@@ -118,6 +135,12 @@ export function buildApp(overrides: Partial<AppDeps> = {}): FastifyInstance {
       { schema: changePrioritySchema },
       async (request) =>
         changeTicketPriority.execute({ ticketId: request.params.id, ...request.body }),
+    );
+
+    api.post<{ Params: { id: string } }>(
+      '/tickets/:id/close',
+      { schema: closeTicketSchema },
+      async (request) => closeTicket.execute(request.params.id),
     );
   });
 
