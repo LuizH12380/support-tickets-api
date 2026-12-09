@@ -18,7 +18,7 @@ flowchart LR
     end
 
     CLI -- "Customer/Supplier<br/>(Atendimento consome dados do solicitante via ACL)" --> ATD
-    ATD -- "Eventos de domínio<br/>(Published Language: TicketOpened,<br/>TicketPriorityChanged)" --> NOT
+    ATD -- "Eventos de domínio<br/>(Published Language: TicketOpened,<br/>TicketPriorityChanged, TicketClosed)" --> NOT
     ATD -- "Eventos de domínio<br/>(Published Language)" --> REL
     IAM -- "Conformist<br/>(Atendimento aceita o modelo de usuário)" --> ATD
 ```
@@ -39,8 +39,9 @@ flowchart LR
   Clientes os dados do solicitante e os traduz numa camada anticorrupção, sem deixar o
   modelo de Clientes vazar para dentro do agregado `Ticket`.
 - **Atendimento → Notificações / Relatórios (Published Language):** Atendimento publica
-  eventos de domínio (`TicketOpened`, `TicketPriorityChanged`; futuramente `TicketClosed`,
-  `TicketSlaBreached`) num formato estável; os consumidores se adaptam a ele.
+  eventos de domínio (`TicketOpened`, `TicketPriorityChanged`, `TicketClosed`; futuramente
+  `TicketSlaBreached`) num formato estável; os consumidores se adaptam a ele. `TicketClosed`
+  já informa se o SLA foi estourado, o que basta para Relatórios medir "% dentro do SLA".
 - **Identidade e Acesso → Atendimento (Conformist):** Atendimento adota o modelo de
   usuário do provedor de identidade como está.
 
