@@ -60,7 +60,9 @@ describe('ChangeTicketPriority', () => {
         },
       ],
     });
-    expect((await repository.findById(opened.id))?.toSnapshot()).toEqual(view);
+    const { slaBreached, ...stored } = view;
+    expect(slaBreached).toBe(false);
+    expect((await repository.findById(opened.id))?.toSnapshot()).toEqual(stored);
     expect(events.published.map((e) => e.type)).toEqual(['TicketPriorityChanged']);
   });
 

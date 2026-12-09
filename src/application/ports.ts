@@ -5,6 +5,8 @@ import type { Ticket } from '../domain/ticket.js';
 export interface TicketRepository {
   save(ticket: Ticket): Promise<void>;
   findById(id: string): Promise<Ticket | null>;
+  /** Chamados abertos com prazo de SLA anterior a `instant`, por prazo crescente. */
+  findOpenDueBefore(instant: Date): Promise<Ticket[]>;
 }
 
 /** Fonte do "agora"; injetável para testes determinísticos. */

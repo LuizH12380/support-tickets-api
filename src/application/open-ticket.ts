@@ -33,6 +33,6 @@ export class OpenTicket {
     });
     await this.deps.repository.save(ticket);
     await this.deps.events.publish(ticket.pullEvents());
-    return toView(ticket);
+    return toView(ticket, ticket.openedAt);
   }
 }

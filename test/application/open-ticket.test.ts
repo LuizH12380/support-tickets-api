@@ -25,7 +25,7 @@ describe('casos de uso de chamado', () => {
       slaPolicy: defaultSlaPolicy,
     };
     openTicket = new OpenTicket(deps);
-    getTicket = new GetTicket({ repository });
+    getTicket = new GetTicket(deps);
   });
 
   it('abre, guarda e publica o evento', async () => {
@@ -45,6 +45,7 @@ describe('casos de uso de chamado', () => {
       slaDueAt: '2026-01-11T09:00:00.000Z',
       priorityHistory: [],
       closedAt: null,
+      slaBreached: false,
     });
     expect(await repository.count()).toBe(1);
     expect(events.published.map((e) => e.type)).toEqual(['TicketOpened']);

@@ -28,9 +28,10 @@ export class ChangeTicketPriority {
       throw new TicketNotFoundError(input.ticketId);
     }
 
+    const now = this.deps.clock.now();
     ticket.changePriority({
       priority,
-      changedAt: this.deps.clock.now(),
+      changedAt: now,
       slaPolicy: this.deps.slaPolicy,
       ...(input.reason === undefined ? {} : { reason: input.reason }),
     });
@@ -40,6 +41,6 @@ export class ChangeTicketPriority {
       await this.deps.repository.save(ticket);
       await this.deps.events.publish(events);
     }
-    return toView(ticket);
+    return toView(ticket, now);
   }
 }
