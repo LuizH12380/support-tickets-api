@@ -21,7 +21,7 @@
     "spec:validate": "openspec validate --all --strict"
   },
   "dependencies": {
-    "@fastify/swagger": "^9.9.5",
+    "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
     "fastify": "^5.12.8"
   },
